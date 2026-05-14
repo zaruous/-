@@ -3,24 +3,66 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, ChangeEvent } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { Difficulty, PUZZLE_IMAGES, DIFFICULTY_SETTINGS, MOBILE_DIFFICULTY_SETTINGS } from './constants';
 import PuzzleBoard from './components/PuzzleBoard';
-import { Gamepad2, Settings, Image as ImageIcon, Sparkles } from 'lucide-react';
+import { Gamepad2, Settings, Image as ImageIcon, Sparkles, Upload } from 'lucide-react';
 
 export default function App() {
   const [gameStarted, setGameStarted] = useState(false);
   const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>(Difficulty.MEDIUM);
+  const [customGrid, setCustomGrid] = useState({ rows: 4, cols: 4 });
+  const [useCustom, setUseCustom] = useState(false);
   const [selectedImage, setSelectedImage] = useState(PUZZLE_IMAGES[0]);
+  const [resolvedImages, setResolvedImages] = useState<Record<string, string>>({});
   const [isMobile, setIsMobile] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(false);
 
   useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 768);
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
+    const checkViewport = () => {
+      setIsMobile(window.innerWidth < 768);
+      setIsPortrait(window.innerHeight > window.innerWidth);
+    };
+    checkViewport();
+    window.addEventListener('resize', checkViewport);
+    return () => window.removeEventListener('resize', checkViewport);
   }, []);
+
+  const getEffectiveGrid = () => {
+    if (useCustom) return customGrid;
+    
+    // Adaptive Logic
+    const baseSettings = isMobile ? MOBILE_DIFFICULTY_SETTINGS[selectedDifficulty] : DIFFICULTY_SETTINGS[selectedDifficulty];
+    
+    if (isPortrait) {
+      // In portrait, ensure rows >= cols
+      const max = Math.max(baseSettings.rows, baseSettings.cols);
+      const min = Math.min(baseSettings.rows, baseSettings.cols);
+      return { rows: max, cols: min };
+    } else {
+      // In landscape, ensure cols >= rows or square
+      return baseSettings;
+    }
+  };
+
+  const currentGrid = getEffectiveGrid();
+
+  const handleImageError = (id: string) => {
+    if (!resolvedImages[id]) {
+      const fallbackUrl = `https://picsum.photos/seed/${id}/800/800`;
+      setResolvedImages(prev => ({ ...prev, [id]: fallbackUrl }));
+      
+      // If the currently selected image failed, update its effective URL
+      if (selectedImage.id === id) {
+        setSelectedImage(prev => ({ ...prev, url: fallbackUrl }));
+      }
+    }
+  };
+
+  const getImageUrl = (img: typeof PUZZLE_IMAGES[0]) => {
+    return resolvedImages[img.id] || img.url;
+  };
 
   const currentSettings = isMobile ? MOBILE_DIFFICULTY_SETTINGS : DIFFICULTY_SETTINGS;
 
@@ -30,6 +72,19 @@ export default function App() {
 
   const handleBack = () => {
     setGameStarted(false);
+  };
+
+  const handleFileUpload = (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onload = (event) => {
+        const url = event.target?.result as string;
+        const newImage = { id: `uploaded-${Date.now()}`, url, name: file.name };
+        setSelectedImage(newImage);
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   return (
@@ -96,7 +151,7 @@ export default function App() {
                     {PUZZLE_IMAGES.map((img) => (
                       <button
                         key={img.id}
-                        onClick={() => setSelectedImage(img)}
+                        onClick={() => setSelectedImage({ ...img, url: getImageUrl(img) })}
                         className={`group relative aspect-square rounded-2xl overflow-hidden border-2 transition-all ${
                           selectedImage.id === img.id 
                           ? 'border-indigo-600 ring-8 ring-indigo-50' 
@@ -104,42 +159,86 @@ export default function App() {
                         }`}
                       >
                         <img 
-                          src={img.url} 
+                          src={getImageUrl(img)} 
                           alt={img.name} 
                           className="w-full h-full object-cover transition-transform group-hover:scale-110" 
                           referrerPolicy="no-referrer"
+                          onError={() => handleImageError(img.id)}
                         />
                       </button>
                     ))}
+                    <label className="group relative aspect-square rounded-2xl overflow-hidden border-2 border-dashed border-stone-200 hover:border-indigo-400 hover:bg-stone-50 transition-all cursor-pointer flex flex-col items-center justify-center gap-2 transform hover:-translate-y-1">
+                      <Upload className="w-6 h-6 text-stone-400 group-hover:text-indigo-500" />
+                      <span className="text-[9px] font-bold text-stone-400 uppercase tracking-tighter group-hover:text-indigo-500">Upload</span>
+                      <input type="file" className="hidden" accept="image/*" onChange={handleFileUpload} />
+                    </label>
                   </div>
                 </div>
 
                 {/* Difficulty Selection */}
                 <div className="flex flex-col gap-6">
-                  <div className="flex items-center gap-3 text-stone-400 text-[11px] font-bold uppercase tracking-[0.2em] px-1">
-                    <Settings className="w-4 h-4" />
-                    Complexity Factor
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-3 text-stone-400 text-[11px] font-bold uppercase tracking-[0.2em]">
+                      <Settings className="w-4 h-4" />
+                      Complexity Factor
+                    </div>
+                    <button 
+                      onClick={() => setUseCustom(!useCustom)}
+                      className={`text-[9px] font-bold uppercase tracking-widest px-2 py-1 rounded border transition-colors ${
+                        useCustom ? 'bg-indigo-600 text-white border-indigo-600' : 'text-stone-400 border-stone-200 hover:border-stone-300'
+                      }`}
+                    >
+                      {useCustom ? 'MANUAL' : 'AUTO'}
+                    </button>
                   </div>
-                  <div className="grid grid-cols-3 gap-3">
-                    {(Object.keys(currentSettings) as Difficulty[]).map((diff) => (
-                      <button
-                        key={diff}
-                        onClick={() => setSelectedDifficulty(diff)}
-                        className={`flex flex-col items-center p-4 rounded-2xl border-2 transition-all ${
-                          selectedDifficulty === diff 
-                          ? 'border-indigo-600 bg-indigo-50' 
-                          : 'border-white bg-white shadow-sm text-stone-400 hover:border-stone-200'
-                        }`}
-                      >
-                        <span className={`text-xl font-bold mb-1 ${selectedDifficulty === diff ? 'text-indigo-600' : 'text-stone-800'}`}>
-                          {currentSettings[diff].label.split(' ')[0]}
-                        </span>
-                        <span className={`text-[10px] font-mono font-bold ${selectedDifficulty === diff ? 'text-indigo-400' : 'text-stone-300'}`}>
-                          {currentSettings[diff].cols}X{currentSettings[diff].rows}
-                        </span>
-                      </button>
-                    ))}
-                  </div>
+
+                  {!useCustom ? (
+                    <div className="grid grid-cols-3 gap-3">
+                      {(Object.keys(currentSettings) as Difficulty[]).map((diff) => (
+                        <button
+                          key={diff}
+                          onClick={() => setSelectedDifficulty(diff)}
+                          className={`flex flex-col items-center p-4 rounded-2xl border-2 transition-all ${
+                            selectedDifficulty === diff && !useCustom
+                            ? 'border-indigo-600 bg-indigo-50' 
+                            : 'border-white bg-white shadow-sm text-stone-400 hover:border-stone-200'
+                          }`}
+                        >
+                          <span className={`text-xl font-bold mb-1 ${selectedDifficulty === diff ? 'text-indigo-600' : 'text-stone-800'}`}>
+                            {currentSettings[diff].label.split(' ')[0]}
+                          </span>
+                          <span className={`text-[10px] font-mono font-bold ${selectedDifficulty === diff ? 'text-indigo-400' : 'text-stone-300'}`}>
+                            {currentSettings[diff].cols}X{currentSettings[diff].rows}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-6 p-6 bg-white rounded-3xl border border-stone-200 shadow-sm">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex justify-between items-center px-1">
+                          <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Columns</label>
+                          <span className="text-sm font-mono font-bold text-indigo-600">{customGrid.cols}</span>
+                        </div>
+                        <input 
+                          type="range" min="3" max="8" value={customGrid.cols}
+                          onChange={(e) => setCustomGrid(prev => ({ ...prev, cols: parseInt(e.target.value) }))}
+                          className="w-full h-1.5 bg-stone-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                        />
+                      </div>
+                      <div className="flex flex-col gap-2">
+                        <div className="flex justify-between items-center px-1">
+                          <label className="text-[10px] font-bold text-stone-500 uppercase tracking-wider">Rows</label>
+                          <span className="text-sm font-mono font-bold text-indigo-600">{customGrid.rows}</span>
+                        </div>
+                        <input 
+                          type="range" min="3" max="10" value={customGrid.rows}
+                          onChange={(e) => setCustomGrid(prev => ({ ...prev, rows: parseInt(e.target.value) }))}
+                          className="w-full h-1.5 bg-stone-100 rounded-lg appearance-none cursor-pointer accent-indigo-600"
+                        />
+                      </div>
+                    </div>
+                  )}
                   <div className="mt-auto p-4 bg-stone-100 rounded-2xl border border-stone-200">
                     <p className="text-[10px] text-stone-400 font-bold uppercase tracking-wider mb-1">Estimated Difficulty</p>
                     <div className="w-full h-1 bg-stone-200 rounded-full overflow-hidden">
@@ -174,7 +273,9 @@ export default function App() {
             >
               <PuzzleBoard 
                 image={selectedImage.url} 
-                difficulty={selectedDifficulty} 
+                difficulty={selectedDifficulty}
+                customRows={currentGrid.rows}
+                customCols={currentGrid.cols}
                 onBack={handleBack} 
               />
             </motion.div>

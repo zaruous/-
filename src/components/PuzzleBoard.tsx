@@ -12,21 +12,15 @@ import { Trophy, RotateCcw, Timer, MousePointer2, Image as ImageIcon, CircleChec
 interface PuzzleBoardProps {
   image: string;
   difficulty: Difficulty;
+  customRows?: number;
+  customCols?: number;
   onBack: () => void;
 }
 
-export default function PuzzleBoard({ image, difficulty, onBack }: PuzzleBoardProps) {
-  const [isMobile, setIsMobile] = useState(false);
-
-  useEffect(() => {
-    const checkMobile = () => setIsMobile(window.innerWidth < 768);
-    checkMobile();
-    window.addEventListener('resize', checkMobile);
-    return () => window.removeEventListener('resize', checkMobile);
-  }, []);
-
-  const settings = isMobile ? MOBILE_DIFFICULTY_SETTINGS[difficulty] : DIFFICULTY_SETTINGS[difficulty];
-  const { rows, cols } = settings;
+export default function PuzzleBoard({ image, difficulty, customRows, customCols, onBack }: PuzzleBoardProps) {
+  const settings = DIFFICULTY_SETTINGS[difficulty];
+  const rows = customRows || settings.rows;
+  const cols = customCols || settings.cols;
   const totalPieces = rows * cols;
 
   const [gameState, setGameState] = useState<GameState>({
